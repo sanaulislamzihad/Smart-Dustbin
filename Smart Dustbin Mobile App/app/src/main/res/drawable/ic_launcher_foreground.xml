@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Sensor signal arc 1 -->
+    <path
+        android:pathData="M43,31 Q54,23 65,31"
+        android:strokeWidth="2.6"
+        android:strokeColor="#22D3EE"
+        android:strokeLineCap="round" />
+
+    <!-- Sensor signal arc 2 -->
+    <path
+        android:pathData="M47,36 Q54,31 61,36"
+        android:strokeWidth="2.6"
+        android:strokeColor="#10E8A0"
+        android:strokeLineCap="round" />
+
+    <!-- Slightly lifted lid -->
+    <path
+        android:pathData="M34,43 L72,38 L73,42 L35,47 Z"
+        android:fillColor="#22D3EE" />
+    <path
+        android:pathData="M48,37 L58,35.6 L58.6,39.2 L48.6,40.6 Z"
+        android:fillColor="#10E8A0" />
+
+    <!-- Bin outer body -->
+    <path
+        android:pathData="M36,48 L72,48 L68,78 C67.7,80.2 65.8,82 63.5,82 L44.5,82 C42.2,82 40.3,80.2 40,78 Z"
+        android:strokeWidth="2.8"
+        android:strokeColor="#E2E8F0"
+        android:fillColor="#132638" />
+
+    <!-- Animated fill level inside bin -->
+    <path
+        android:pathData="M40.8,61 Q47.5,58.5 54,61 Q60.5,63.5 67.2,61 L65.5,77.5 C65.3,78.8 64.2,79.8 62.9,79.8 L45.1,79.8 C43.8,79.8 42.7,78.8 42.5,77.5 Z"
+        android:fillColor="#10E8A0" />
+</vector>
