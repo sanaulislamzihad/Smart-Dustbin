@@ -1,0 +1,13 @@
+* text=auto
+gradlew text eol=lf
+*.bat   text eol=crlf
+*.jar   binary
+*.apk   binary
+*.lib   binary
+*.a     binary
+*.gif   binary
+*.jpg   binary
+*.mp4   binary
+
+# Third-party STM32 libraries: keep byte-exact and out of the language statistics
+Smart[[:space:]]Dustbin[[:space:]]Stm32/Drivers/** -text linguist-vendored

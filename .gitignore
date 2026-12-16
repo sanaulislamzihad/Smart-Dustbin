@@ -1,0 +1,23 @@
+# ---------- Android / Gradle ----------
+.gradle/
+.idea/
+.kotlin/
+build/
+local.properties
+*.iml
+captures/
+
+# ---------- Keil MDK-ARM build output ----------
+Smart Dustbin Stm32/MDK-ARM/Dustbin/
+Smart Dustbin Stm32/MDK-ARM/build_log.txt
+*.uvguix.*
+*.bak
+
+# ---------- Original media (processed copies live in docs/media) ----------
+/WhatsApp *
+
+# ---------- OS / editor ----------
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
