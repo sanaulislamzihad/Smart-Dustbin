@@ -37,11 +37,13 @@
 /* USER CODE BEGIN PD */
 #define LID_OPEN_ANGLE     90
 #define LID_CLOSE_ANGLE    0
-#define HAND_DISTANCE_CM   20
+#define HAND_DISTANCE_CM   12.7f  // 5 inches (5 * 2.54 cm)
+#define SERVO_STEP_US      15U    // slow lid: pulse change per step (bigger = faster)
+#define SERVO_STEP_MS      20U    // one step per 50 Hz servo frame -> 90 deg in ~1.4 s
 #define EMPTY_CM           25.0f  // 25 cm total bin depth
 #define FULL_CM            2.54f  // 1 inch from sensor = 100% FULL (1 * 2.54 cm)
 #define PIN_CODE           "1111"
-#define LID_AUTO_CLOSE_MS  3000U
+#define LID_AUTO_CLOSE_MS  5000U
 #define LID_RETRIGGER_MS   2000U
 #define IDLE_DELAY_MS      5000U
 #define UART_RX_BUF_SIZE   128U
@@ -64,7 +66,8 @@ TIM_HandleTypeDef htim3;
 UART_HandleTypeDef huart1;
 
 /* USER CODE BEGIN PV */
-static uint8_t lid_open = 0, app_hold_open = 0, pin_len = 0;
+static uint8_t lid_open = 0, pin_len = 0;
+static uint8_t hold_open = 0;           // 0 = auto-close, 1 = held by app, 2 = held by PIN
 static uint8_t bt_connected = 0, clock_synced = 0, bin_full = 0;
 static char pin[5], last_key = 0;
 static char key_shown = 0;              // last key pressed, shown on OLED
@@ -166,11 +169,20 @@ void Servo_GotoAngle(uint8_t angle)
     // Map angle (0–180) to pulse width (500–2500 µs)
     uint16_t pulse = 500 + ((uint32_t)angle * 2000) / 180;
 
-    // Set PWM compare value
+    // Ramp slowly from the last position. After power-on the real position is
+    // unknown (cur = 0), so the first move goes straight to the target.
+    static uint16_t cur = 0;
+    while (cur != 0 && cur != pulse)
+    {
+        if (cur < pulse) cur = (pulse - cur > SERVO_STEP_US) ? cur + SERVO_STEP_US : pulse;
+        else             cur = (cur - pulse > SERVO_STEP_US) ? cur - SERVO_STEP_US : pulse;
+        __HAL_TIM_SET_COMPARE(TIMER, CHANNEL, cur);
+        HAL_Delay(SERVO_STEP_MS);
+    }
+    cur = pulse;
     __HAL_TIM_SET_COMPARE(TIMER, CHANNEL, pulse);
 
-    // Optional delay for servo to reach position
-    HAL_Delay(500);  // adjust based on servo speed
+    HAL_Delay(300);  // let the servo settle
 }
 
 /* ---------- DHT11 ---------- */
@@ -390,47 +402,54 @@ static void SmartBin_MeasureLevel(void)
     }
 }
 
-static void SmartBin_OpenLid(uint8_t hold_open)
+static void SmartBin_RenderOLED(uint32_t now);
+
+/* hold: 0 = auto-close, 1 = held by app, 2 = held by PIN */
+static void SmartBin_OpenLid(uint8_t hold)
 {
-    uint32_t now = HAL_GetTick();
-    app_hold_open = hold_open;
+    hold_open = hold;
     ultrasonic_cooldown_until = 0;
     lid_close_anim_until = 0;
     bt_anim_until = 0;
     ad_preview_until = 0;
-    last_activity_tick = now;
     if (!lid_open)
     {
         lid_open = 1;
-        SmartBin_SendTelemetry();   // immediate confirmation for Android UI
+        SmartBin_SendTelemetry();             // immediate confirmation for Android UI
+        SmartBin_RenderOLED(HAL_GetTick());   // show it while the servo moves slowly
         Servo_GotoAngle(LID_OPEN_ANGLE);
         SmartBin_MeasureLevel();
     }
-    last_seen = HAL_GetTick();
+    last_activity_tick = last_seen = HAL_GetTick();   // count from fully open
     SmartBin_SendTelemetry();
+}
+
+/* Slowly closes an open lid and shows the result on the OLED */
+static void SmartBin_CloseLid(void)
+{
+    hold_open = 0;
+    lid_open = 0;
+    lid_close_anim_start = HAL_GetTick();
+    lid_close_anim_until = lid_close_anim_start + 1800U;
+    SmartBin_SendTelemetry();                 // immediate confirmation for Android UI
+    SmartBin_RenderOLED(lid_close_anim_start);
+    Servo_GotoAngle(LID_CLOSE_ANGLE);
+    last_activity_tick = HAL_GetTick();
+    lid_close_anim_until = last_activity_tick + 1200U;
+    SmartBin_MeasureLevel();
 }
 
 static void SmartBin_CloseLidImmediate(void)
 {
-    uint32_t now = HAL_GetTick();
-    app_hold_open = 0;
-    ultrasonic_cooldown_until = now + LID_RETRIGGER_MS;
     bt_anim_until = 0;
     ad_preview_until = 0;
-    last_activity_tick = now;
-    if (lid_open)
-    {
-        lid_open = 0;
-        lid_close_anim_start = now;
-        lid_close_anim_until = now + 1800U;
-        SmartBin_SendTelemetry();   // immediate confirmation for Android UI
-        Servo_GotoAngle(LID_CLOSE_ANGLE);
-        SmartBin_MeasureLevel();
-    }
+    if (lid_open) SmartBin_CloseLid();
+    last_activity_tick = HAL_GetTick();
+    ultrasonic_cooldown_until = last_activity_tick + LID_RETRIGGER_MS;   // after the slow close
     SmartBin_SendTelemetry();
 }
 
-/* Keypad: 1111* opens lid (auto-closes like ultrasonic) or closes immediately if open.
+/* Keypad: 1111* opens lid and holds it open (no auto-close); 1111* again closes it.
  * Called several times per main-loop pass so short presses aren't missed
  * while the ultrasonic / OLED / DHT code is busy. */
 __attribute__((noinline)) static void Keypad_Poll(void)
@@ -448,7 +467,7 @@ __attribute__((noinline)) static void Keypad_Poll(void)
             {
                 pin_result = 1;
                 if (lid_open) SmartBin_CloseLidImmediate();
-                else          SmartBin_OpenLid(0);
+                else          SmartBin_OpenLid(2);   // stays open until PIN is typed again
             }
             else
             {
@@ -717,7 +736,7 @@ static void OLED_DrawLidOpenAnim(uint32_t frame)
     SSD1306_GotoXY(54, 29);
     SSD1306_Puts("OPEN", &Font_11x18, SSD1306_COLOR_WHITE);
     SSD1306_GotoXY(54, 51);
-    SSD1306_Puts(app_hold_open ? "APP HOLD" : "AUTO 3s", &Font_7x10, SSD1306_COLOR_WHITE);
+    SSD1306_Puts((hold_open == 2) ? "PIN HOLD" : hold_open ? "APP HOLD" : "AUTO 5s", &Font_7x10, SSD1306_COLOR_WHITE);
 }
 
 static void OLED_DrawLidCloseAnim(uint32_t frame, uint32_t now)
@@ -1175,7 +1194,7 @@ int main(void)
     /* 0. Bluetooth UART Commands ("OPEN" / "CLOSE" from Android app) */
     SmartBin_PollUartCommands();
 
-    /* 1. Keypad: 1111* opens lid (auto-closes like ultrasonic) or closes immediately if open */
+    /* 1. Keypad: 1111* opens lid and holds it open; 1111* again closes it */
     Keypad_Poll();
 
     /* 2. Lid: Ultrasonic hand trigger (locked when bin_full; use PIN 1111* to empty!) */
@@ -1197,15 +1216,9 @@ int main(void)
         last_seen = now;
       }
     }
-    else if (lid_open && !app_hold_open && (now - last_seen > LID_AUTO_CLOSE_MS))
+    else if (lid_open && !hold_open && (now - last_seen > LID_AUTO_CLOSE_MS))
     {
-      lid_open = 0;
-      last_activity_tick = HAL_GetTick();
-      lid_close_anim_start = last_activity_tick;
-      lid_close_anim_until = lid_close_anim_start + 1800U;
-      SmartBin_SendTelemetry();
-      Servo_GotoAngle(LID_CLOSE_ANGLE);
-      SmartBin_MeasureLevel();
+      SmartBin_CloseLid();
       SmartBin_SendTelemetry();
     }
 
