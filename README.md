@@ -52,10 +52,10 @@ The project has two parts:
 
 **On the bin**
 
-- **Touch-free lid:** opens when a hand is within 20 cm and closes 3 seconds after it moves away.
+- **Touch-free lid:** opens slowly when a hand is within 5 inches (12.7 cm) and closes 5 seconds after it moves away.
 - **Fill-level sensing:** a second ultrasonic sensor inside the bin reports 0–100 %.
 - **Full-bin lock:** at 90 % or more, the hand sensor is disabled and the display shows a `FULL!` alert.
-- **PIN access:** a 4×4 keypad opens or closes the lid at any time, even when the bin is full.
+- **PIN access:** a 4×4 keypad opens or closes the lid at any time, even when the bin is full. A lid opened by PIN stays open until the PIN is entered again.
 - **Climate monitoring:** temperature and humidity from a DHT11, refreshed every 2 seconds.
 - **Animated OLED:** live readings, lid and Bluetooth animations, a clock and a custom message.
 
@@ -182,10 +182,10 @@ flowchart TD
     A([Power on]) --> B[Initialise peripherals<br/>close lid, show READY]
     B --> C[Process Bluetooth commands]
     C --> D[Scan keypad and check PIN]
-    D --> E{Hand within 20 cm?}
+    D --> E{Hand within 12.7 cm?}
     E -->|Yes| F{Bin 90% full or more?}
     F -->|No| G[Open lid or keep it open]
-    F -->|Yes| H{Lid open, not held by app,<br/>no hand accepted for 3 s?}
+    F -->|Yes| H{Lid open, not held by PIN or app,<br/>no hand accepted for 5 s?}
     E -->|No| H
     H -->|Yes| I[Close lid]
     H -->|No| J[Measure fill level]
@@ -209,7 +209,7 @@ $$Level\,(\%) = \frac{25 - d}{25 - 2.54} \times 100$$
 
 The result is limited to 0–100 %. Invalid readings are retried once and then ignored, so the last good value is kept.
 
-**Lid position.** TIM1 produces a 50 Hz PWM signal. Pulse widths of 500–2500 µs map to 0–180°. The lid is closed at 0° and open at 90°.
+**Lid position.** TIM1 produces a 50 Hz PWM signal. Pulse widths of 500–2500 µs map to 0–180°. The lid is closed at 0° and open at 90°. The pulse changes by 15 µs every 20 ms, so a full move takes about 1.4 seconds.
 
 **Keypad.** Rows are driven high one at a time while the columns are read. A key counts only if it is still pressed 20 ms later. The keypad is polled several times per loop so that short presses are not missed.
 
@@ -219,8 +219,8 @@ The result is limited to 0–100 %. Invalid readings are retried once and then i
 
 | Opened by | Works when full? | Closes |
 |---|:-:|---|
-| Hand sensor | No | 3 s after the hand leaves |
-| Keypad PIN | Yes | After 3 s, or at once if the PIN is entered again |
+| Hand sensor | No | 5 s after the hand leaves, or at once if the PIN is entered |
+| Keypad PIN | Yes | Stays open until the PIN is entered again or the app closes it |
 | Android app | Yes | Stays open until closed from the app or keypad |
 
 After a close from the app or keypad, the hand sensor is ignored for 2 seconds so the lid does not reopen immediately.
@@ -286,9 +286,9 @@ On Windows, use `gradlew.bat`.
 
 ### Throwing something away
 
-1. Hold your hand within 20 cm of the front sensor.
+1. Hold your hand within 5 inches (12.7 cm) of the front sensor.
 2. The lid opens. Drop the waste in.
-3. Move your hand away. The lid closes after 3 seconds.
+3. Move your hand away. The lid closes after 5 seconds.
 
 ### Using the keypad
 
@@ -296,15 +296,15 @@ The default PIN is `1111`.
 
 | Keys | Action |
 |---|---|
-| `1` `1` `1` `1` `*` | Open the lid, or close it if it is already open |
+| `1` `1` `1` `1` `*` | Open the lid and keep it open, or close it if it is already open |
 | `*` | Enter |
 | `#` | Clear the digits typed so far |
 
 ### Emptying a full bin
 
 1. At 90 % the OLED shows `FULL!` and the hand sensor stops opening the lid.
-2. Enter `1111*`, or tap **Open** in the app. The app is easier here because it keeps the lid open.
-3. Empty the bin. Normal operation returns once the level drops below 90 %.
+2. Enter `1111*`, or tap **Open** in the app. The lid stays open either way.
+3. Empty the bin, then enter `1111*` again or tap **Close**. Normal operation returns once the level drops below 90 %.
 
 ### What the display shows
 
@@ -351,11 +351,12 @@ Main settings are at the top of [`main.c`](Smart%20Dustbin%20Stm32/Core/Src/main
 | Constant | Default | Meaning |
 |---|:-:|---|
 | `PIN_CODE` | `"1111"` | Keypad PIN (4 characters) |
-| `HAND_DISTANCE_CM` | `20` | Hand detection range |
+| `HAND_DISTANCE_CM` | `12.7` | Hand detection range (5 inches) |
 | `EMPTY_CM` | `25.0` | Sensor distance when the bin is empty |
 | `FULL_CM` | `2.54` | Sensor distance when the bin is full |
 | `LID_OPEN_ANGLE` / `LID_CLOSE_ANGLE` | `90` / `0` | Servo angles |
-| `LID_AUTO_CLOSE_MS` | `3000` | Delay before the lid closes |
+| `SERVO_STEP_US` / `SERVO_STEP_MS` | `15` / `20` | Lid speed: pulse change per step and time per step |
+| `LID_AUTO_CLOSE_MS` | `5000` | Delay before the lid closes (hand sensor only) |
 | `LID_RETRIGGER_MS` | `2000` | Hand sensor pause after a manual close |
 | `IDLE_DELAY_MS` | `5000` | Time before the idle screens start |
 
